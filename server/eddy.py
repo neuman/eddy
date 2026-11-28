@@ -4,9 +4,8 @@
 
 A thing is one git repository, and Eddy keeps it: a bare repository under
 Eddy's own data directory, independent of GitHub or any other host, created
-with nopekit's ``server/pre-receive`` installed as its rule (the contract,
-``docs/EDDY_CONTRACT.md``, section 14: both in ``vendor/nopekit``). This
-process serves three things over HTTP and nothing else:
+with ``server/pre-receive`` installed as its rule (``docs/EDDY_CONTRACT.md``,
+section 14). This process serves three things over HTTP and nothing else:
 
 * **git** — smart HTTP through ``git http-backend``, the CGI git ships, so a
   ``git push`` reaches the same pre-receive hook a push over SSH or a local
@@ -20,7 +19,7 @@ process serves three things over HTTP and nothing else:
   page, as data and as a server-sent event stream.
 
 What it never does: it computes no status (what a page says of a commit is
-what ``nopekit validate`` prints for it, and a token is a baked one or none:
+what ``eddy validate`` prints for it, and a token is a baked one or none:
 until the renderer lands every line reads *not yet rendered*); it executes
 nothing from a tree; and it writes no ref itself — every ref moves through
 ``git receive-pack`` and the hook. Acts, the renderer and the UI are
@@ -52,16 +51,20 @@ the cwd first on ``sys.path``)::
 
 or in the image (``server/Dockerfile``).
 
-**Where the rules live (this branch, ``lint-in-plugin``).** Eddy holds no
-rule of its own. The validator is nopekit's (``nopekit.receive``, the
-``nopekit validate`` an agent runs before it pushes) and so is the hook
-script; this repository pins the nopekit commit it judges with as the
-submodule ``vendor/nopekit`` (``git clone --recurse-submodules``, or ``git
-submodule update --init``). The pin is the point: a push is judged by one
-spine at one commit, and moving it is a commit here. Rejected: a path in an
-environment variable (the rules a server enforces would then depend on what
-someone exported in the shell that started it) and an installed ``nopekit``
-on ``sys.path`` (the same, through ``pip``).
+**Where the rules live (this branch, ``lint-in-eddy``).** Here: the
+validator (``src/eddylint/receive.py``), its command (``eddy.py validate``,
+``src/eddylint/cli.py``), the hook script (``server/pre-receive``) and the
+contract (``docs/EDDY_CONTRACT.md``) are this repository's, and the nopekit
+plugin holds none of them. The validator still judges a push with nopekit's
+spine (the strict readers of a tree's records, round record and verdict
+cache, and the one git edge), so this repository pins the nopekit commit it
+imports as the submodule ``vendor/nopekit`` (``git clone
+--recurse-submodules``, or ``git submodule update --init``). The pin is the
+point: a push is judged by one spine at one commit, and moving it is a commit
+here. Rejected: a path in an environment variable (the rules a server
+enforces would then depend on what someone exported in the shell that
+started it) and an installed ``nopekit`` on ``sys.path`` (the same, through
+``pip``).
 
 Not the spine: this file starts git itself, because ``git http-backend`` streams a push for minutes and `vcs`'s
 ten-second, never-raise contract is not for that; every read the browser
@@ -92,11 +95,12 @@ from typing import Any, Iterator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKOUT = os.path.dirname(HERE)
-#: The pinned nopekit: the spine every read goes through, the validator, the
-#: hook script and the bundled packs (the module docstring's "Where the rules
-#: live").
+#: The pinned nopekit: the spine the validator and every read here go through,
+#: and the bundled packs (the module docstring's "Where the rules live").
 NOPEKIT = os.path.join(CHECKOUT, "vendor", "nopekit")
 SRC = os.path.join(NOPEKIT, "src")
+#: This repository's own package directory: `eddylint`, the validator.
+LINT_SRC = os.path.join(CHECKOUT, "src")
 if __name__ == "__main__":
     if not os.path.isfile(os.path.join(SRC, "nopekit", "__init__.py")):
         # What slipped through on the first clone of this repository: a plain
@@ -105,14 +109,16 @@ if __name__ == "__main__":
         sys.stderr.write("eddy: vendor/nopekit is empty; run `git submodule update --init` "
                          "in this checkout\n")
         sys.exit(2)
-    # As in nopekit's server/pre-receive: drop every empty or relative entry (the
-    # cwd) and this directory, and put the pinned src first, before importing it.
-    sys.path[:] = [SRC] + [e for e in sys.path if e and os.path.isabs(e) and e not in (HERE, SRC)]
+    # As in server/pre-receive: drop every empty or relative entry (the cwd) and
+    # this directory, and put this checkout's src and the pinned spine first.
+    sys.path[:] = [LINT_SRC, SRC] + [e for e in sys.path if e and os.path.isabs(e)
+                                     and e not in (HERE, LINT_SRC, SRC)]
 
-from nopekit import receive, vcs  # noqa: E402
+from eddylint import receive  # noqa: E402
+from nopekit import vcs  # noqa: E402
 from nopekit.util import NopekitError, printable  # noqa: E402
 
-PRE_RECEIVE = os.path.join(NOPEKIT, "server", "pre-receive")
+PRE_RECEIVE = os.path.join(HERE, "pre-receive")
 POST_RECEIVE = os.path.join(HERE, "post-receive")
 STATIC_DIR = os.path.join(HERE, "static")
 
@@ -682,9 +688,9 @@ class Thing:
         return current
 
     def validation(self, sha: str, line: str) -> dict[str, Any]:
-        """What ``nopekit validate`` prints today for ``sha`` pushed as the tip
+        """What ``eddy validate`` prints today for ``sha`` pushed as the tip
         of ``line`` from empty: the agent's pre-flight
-        (``nopekit validate . refs/heads/cand/<name> 0 <sha>``), cached by
+        (``eddy validate . refs/heads/cand/<name> 0 <sha>``), cached by
         everything the report reads."""
         ref = receive.CAND_PREFIX + line
         spec_tip = self.tips().get(receive.SPEC, "")
@@ -975,7 +981,7 @@ def view_commit(thing: Thing, rest: str, *, validate: bool = False) -> dict[str,
         "verdicts_added": [p for p in added if p.startswith(receive.VERDICTS_PREFIX)],
         "trace_added": [p for p in added if p.startswith(receive.TRACE_PREFIX)],
     }
-    # What `nopekit validate` prints for it today, on request: the walk re-reads
+    # What `eddy validate` prints for it today, on request: the walk re-reads
     # every claiming commit of the line, and a refusal is the agent's to read
     # in its terminal, not a status the screens show.
     if validate and head["line"] is not None:
@@ -1816,7 +1822,19 @@ def main(argv: list[str] | None = None) -> int:
     revoke = sub.add_parser("revoke", help="revoke a token by its id")
     revoke.add_argument("id")
     sub.add_parser("things", help="list the things")
-    args = parser.parse_args(argv)
+    sub.add_parser("validate", add_help=False,
+                   help="what the hook says of a push: validate <repo> <ref> <old> <new> "
+                        "(new may be HEAD, old may be 0); validate --help for the rest")
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # `--root` reads no data directory here, and is stepped over rather than refused.
+    skip = 2 if raw[:1] == ["--root"] else (1 if raw[:1] and raw[0].startswith("--root=") else 0)
+    if raw[skip:skip + 1] == ["validate"]:
+        # The validator's own command (`eddylint.cli`), handed its arguments
+        # whole: the hook calls the same `main`, so the keeper and the hook
+        # cannot be told different things by two parsers.
+        from eddylint import cli as lint_cli
+        return lint_cli.main(raw[skip:])
+    args = parser.parse_args(raw)
     root = os.path.abspath(args.root) if args.root else default_root()
     try:
         if args.command == "serve":

@@ -1,4 +1,4 @@
 [submodule "vendor/nopekit"]
 	path = vendor/nopekit
 	url = https://github.com/neuman/nopekit.git
-	branch = eddy-lint-in-plugin
+	branch = eddy-lint-in-eddy

@@ -6,7 +6,7 @@ data the screens read.
 real ``git push``, ``git clone`` and HTTP requests go to it. What each class
 holds:
 
-* `ThePushReachesTheHook` — a push over HTTP is judged by nopekit's ``server/pre-receive``
+* `ThePushReachesTheHook` — a push over HTTP is judged by ``server/pre-receive``
   exactly as a local push is: a ref outside the layout is refused in ``remote:``
   lines and nothing lands; a candidate lands, is cloned back, and leaves one
   event row; a thing is created with section 10's configuration and both shims.
@@ -200,8 +200,8 @@ class ThePushReachesTheHook(EddyCase):
         self.assertNotIn("denynonfastforwards", config.lower())
         hooks = os.path.join(self.bare, "hooks")
         self.assertEqual(sorted(os.listdir(hooks)), ["post-receive", "pre-receive"])
-        # The rule is the pinned nopekit's script; the event writer is this repository's.
-        scripts = {"pre-receive": os.path.join(_nopekit.NOPEKIT, "server", "pre-receive"),
+        # Both scripts are this repository's: the rule and the event writer.
+        scripts = {"pre-receive": os.path.join(_nopekit.REPO, "server", "pre-receive"),
                    "post-receive": os.path.join(_nopekit.REPO, "server", "post-receive")}
         for name, script in scripts.items():
             path = os.path.join(hooks, name)

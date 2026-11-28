@@ -26,8 +26,8 @@ git config http.{{EDDY}}/.extraHeader "Authorization: Bearer <token>"
 
 The token goes in the clone's git config only. Never write it into a tracked file.
 
-Check that your nopekit has the push validator: `nopekit validate --help` must print
-usage. If it does not, your plugin is older than Eddy; tell the person and stop.
+You need no validator of your own: this Eddy judges every push and tells you what to
+change. A refused push lands nothing, so pushing is how you find out.
 
 ## 2. What a candidate is
 
@@ -138,13 +138,11 @@ standard renderer already shows every status, from the data.
 ```sh
 nopekit round
 git add -A && git commit                           # subject + the trailer block above
-nopekit validate . refs/heads/cand/<line> 0 HEAD   # what the hook will say, before pushing
 git push eddy HEAD:refs/heads/cand/<line> HEAD:refs/heads/main
 ```
 
-`nopekit validate` judges the push exactly as the server will. For a line that
-already exists, give its current tip instead of `0`
-(`git ls-remote eddy refs/heads/cand/<line>`).
+The push is the check. If it is refused, nothing landed on either ref: read the
+`remote:` lines (section 7), fix, commit and push again.
 
 Keep `main` as your trunk and push it with each candidate: `eddy/marks.json` is read
 from it. To explore an alternative from an older candidate, branch from that commit,
@@ -154,7 +152,7 @@ candidate can go to `refs/heads/draft/<name>`, which takes anything.
 ## 7. When a push is refused
 
 Each refusal is one line: `remote: E## <where>: <what is wrong>; <what to do>`. Read
-it, make the change, commit, validate, push. The usual first ones:
+it, make the change, commit, push. The usual first ones:
 
 | rule | what it means |
 |---|---|
@@ -166,8 +164,8 @@ it, make the change, commit, validate, push. The usual first ones:
 | E23 | that `Nope-Name` is already used on this line |
 | E04 | the line's tip is not an ancestor of what you pushed: a line only grows |
 
-The whole rule table is section 8 of `docs/EDDY_CONTRACT.md` in the nopekit
-repository (branch `eddy-lint-in-plugin`). A note (`N01` to `N04`) is printed and refuses nothing; `N01 … awaits
+The whole rule table is section 8 of `docs/EDDY_CONTRACT.md` in Eddy's repository
+(`github.com/neuman/eddy`, branch `lint-in-eddy`). A note (`N01` to `N04`) is printed and refuses nothing; `N01 … awaits
 acceptance` is expected on every candidate today.
 
 ## 8. Tell the person

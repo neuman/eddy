@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The hostile tests for `nopekit validate` and Eddy's pre-receive hook (milestone 0).
+"""The hostile tests for `eddy validate` and Eddy's pre-receive hook (milestone 0).
 
 Every rule in `receive.RULES` (E01-E44) and every note in `receive.NOTES`
 (N01-N04) has exactly one ``test_E##_*`` / ``test_N##_*`` method below that
@@ -55,17 +55,20 @@ import unittest
 from typing import Any, Mapping, Sequence
 from unittest import mock
 
+import _nopekit  # first: it puts the pinned nopekit's helpers and spine, and src/, on the path
 import _env
 import _physical
 import _projects
-from nopekit import derivation, receive, rounds, store, vcs, verdicts
+from eddylint import receive
+from nopekit import derivation, rounds, store, vcs, verdicts
 
 ZERO = "0" * 40
 
 #: Where the brief keeps the hook and the contract.
-SERVER_DIR = os.path.join(_env.REPO, "server")
+SERVER_DIR = os.path.join(_nopekit.REPO, "server")
 HOOK_SCRIPT = os.path.join(SERVER_DIR, "pre-receive")
-CONTRACT = os.path.join(_env.REPO, "docs", "EDDY_CONTRACT.md")
+CONTRACT = os.path.join(_nopekit.REPO, "docs", "EDDY_CONTRACT.md")
+EDDY_PY = os.path.join(SERVER_DIR, "eddy.py")
 
 #: `spec/packs.json` with nothing pinned: the shape a bracket candidate carries.
 NO_PINS = '{"schema": 1, "packs": {}}\n'
@@ -277,14 +280,13 @@ class TheContractIsTheRuleTable(unittest.TestCase):
                     self.assertNotIn("CLAUDE_PLUGIN_ROOT", fh.read(),
                                      f"{path} names a plugin root; the hook runs where "
                                      f"Eddy's image put it, under no plugin host")
-        docs = [CONTRACT, os.path.join(_env.REPO, "docs", "SPINE_CONTRACT.md"),
-                os.path.join(_env.REPO, "CLAUDE.md"), HOOK_SCRIPT]
+        docs = [CONTRACT, os.path.join(_nopekit.REPO, "README.md"), EDDY_PY, HOOK_SCRIPT]
         for doc in docs:
             with open(doc, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             for token in set(re.findall(r"(?<![\w/.-])server/[A-Za-z0-9_./-]*[A-Za-z0-9_-]", text)):
-                with self.subTest(doc=os.path.relpath(doc, _env.REPO), path=token):
-                    self.assertTrue(os.path.exists(os.path.join(_env.REPO, token)),
+                with self.subTest(doc=os.path.relpath(doc, _nopekit.REPO), path=token):
+                    self.assertTrue(os.path.exists(os.path.join(_nopekit.REPO, token)),
                                     f"{doc} names {token}, which does not exist")
 
 
@@ -571,7 +573,7 @@ class _Pushes(_env.EnvCase):
 
     def _cli(self, *args: Any) -> tuple[int, str, str]:
         """``nopekit <args>`` in process: (exit code, stdout, stderr)."""
-        from nopekit import cli
+        from eddylint import cli
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
@@ -579,6 +581,14 @@ class _Pushes(_env.EnvCase):
             except SystemExit as exc:       # argparse's exit on a bad argument
                 code = exc.code if isinstance(exc.code, int) else 2
         return code, out.getvalue(), err.getvalue()
+
+    # -- eddy's own command, as the server's keeper types it ------------------ #
+    def _eddy(self, work: str, *args: str, code: int | None = None) -> Any:
+        proc = _env.run([sys.executable, EDDY_PY, *args], cwd=work, identity=True)
+        if code is not None:
+            self.assertEqual(proc.returncode, code,
+                             f"eddy.py {' '.join(args)}: {proc.stdout[-2000:]}{proc.stderr[-2000:]}")
+        return proc
 
     # -- nopekit in the clone ----------------------------------------------- #
     def _nopekit(self, work: str, *args: str, code: int | None = None) -> Any:
@@ -1423,7 +1433,7 @@ class TheTreeIsPlain(_Pushes):
         rule's words before any reader opens it. What slipped through (review
         of milestone 0): ``[`` × 100 000 in the spec, a claim, an entry or the
         state file raised ``RecursionError`` through every reader — the hook
-        turned it into "nopekit validate crashed", and `nopekit validate`
+        turned it into "eddy validate crashed", and `eddy validate`
         printed a traceback with exit 1 instead of naming the file."""
         work = self._work()
         bare = self._bare(work)
@@ -2161,8 +2171,8 @@ class TheHookFailsClosed(_Pushes):
         with open(HOOK_SCRIPT, encoding="utf-8") as fh:
             lines = fh.read().splitlines(keepends=True)
         if planted:
-            hit = [i for i, line in enumerate(lines) if "from nopekit.cli import main" in line]
-            self.assertEqual(len(hit), 1, "the script imports nopekit.cli exactly once")
+            hit = [i for i, line in enumerate(lines) if "from eddylint.cli import main" in line]
+            self.assertEqual(len(hit), 1, "the script imports eddylint.cli exactly once")
             indent = lines[hit[0]][:len(lines[hit[0]]) - len(lines[hit[0]].lstrip())]
             lines.insert(hit[0], f"{indent}{planted}\n")
         path = os.path.join(where, "pre-receive")
@@ -2185,14 +2195,14 @@ class TheHookFailsClosed(_Pushes):
                    env_lines=[f'PYTHONPATH="{nowhere}"', "export PYTHONPATH"])
         proc = self._push(work, "HEAD:refs/heads/cand/x")
         self.assertNotEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("remote: nopekit validate crashed (ModuleNotFoundError: ", proc.stderr)
+        self.assertIn("remote: eddy validate crashed (ModuleNotFoundError: ", proc.stderr)
         self.assertIn("the push is refused", proc.stderr)
         self.assertIn("(pre-receive hook declined)", proc.stderr)
         # 2. a crash before the import
         self._hook(bare, script=self._copy_of_the_script(planted='raise RuntimeError("planted")'))
         proc = self._push(work, "HEAD:refs/heads/cand/x")
         self.assertNotEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("remote: nopekit validate crashed (RuntimeError: planted); the push is "
+        self.assertIn("remote: eddy validate crashed (RuntimeError: planted); the push is "
                       "refused", proc.stderr)
         self.assertIn("(pre-receive hook declined)", proc.stderr)
         self.assertEqual(self._ls_remote(work), before)
@@ -2359,7 +2369,7 @@ class AnHonestLineLands(_Pushes):
     pushed through the real hook to a new line: accepted, with no line of its
     own on the client; then a candidate that waits, then an evidence commit
     (a new amber file from `model trace` and the regenerated state file):
-    accepted. And `nopekit validate` says the same of the clone."""
+    accepted. And `eddy validate` says the same of the clone."""
 
     def test_an_honest_line_lands_and_evidence_follows(self):
         work = self._work(name="bracket")
@@ -2406,9 +2416,9 @@ class AnHonestLineLands(_Pushes):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertNotIn("remote: E", proc.stderr + proc.stdout)
         self.assertEqual(self._ls_remote(work).get("refs/heads/cand/bracket"), evidence)
-        # The agent's pre-flight on the clone itself.
-        proc = self._nopekit(work, "validate", ".", "refs/heads/cand/bracket", "0", "HEAD", "--json",
-                             code=0)
+        # The keeper's command on the clone itself: `eddy.py validate`, a real process.
+        proc = self._eddy(work, "validate", ".", "refs/heads/cand/bracket", "0", "HEAD", "--json",
+                          code=0)
         doc = json.loads(proc.stdout)
         self.assertIs(doc["ok"], True)
         self.assertEqual(doc["unanswered"], "")
@@ -2416,7 +2426,7 @@ class AnHonestLineLands(_Pushes):
         self.assertIn(("candidate", "bracket"), kinds)
         self.assertIn(("candidate", "D.2"), kinds)
         self.assertIn("evidence", [k for k, _n in kinds])
-        proc = self._nopekit(work, "validate", ".", "refs/heads/cand/bracket", "0", "HEAD", code=0)
+        proc = self._eddy(work, "validate", ".", "refs/heads/cand/bracket", "0", "HEAD", code=0)
         self.assertIn(f"accepted: cand/bracket at {evidence[:12]}", proc.stdout)
         self.assertNotIn("\nE", "\n" + proc.stdout)
 

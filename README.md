@@ -15,8 +15,8 @@ nopekit and answers it one way.
 
 | | this repository | nopekit | where the rules live |
 |---|---|---|---|
-| **A** | `lint-in-eddy` | `eddy-lint-in-eddy` | In Eddy. The validator, the hook and the contract are here. The plugin has no `nopekit validate`: an agent pushes and reads the refusal lines. |
-| **B** | `lint-in-plugin` (this branch) | `eddy-lint-in-plugin` | In the plugin. `nopekit validate`, the hook script and the contract are nopekit's. An agent can ask what a push will be told before it pushes. Eddy holds no rule of its own. |
+| **A** | `lint-in-eddy` (this branch) | `eddy-lint-in-eddy` | In Eddy. The validator, the hook and the contract are here. The plugin has no `nopekit validate`: an agent pushes and reads the refusal lines. |
+| **B** | `lint-in-plugin` | `eddy-lint-in-plugin` | In the plugin. `nopekit validate`, the hook script and the contract are nopekit's. An agent can ask what a push will be told before it pushes. Eddy holds no rule of its own. |
 
 Either way a push is judged with nopekit's spine (its records, round record and verdict
 cache readers), so this repository pins one nopekit commit as the submodule
@@ -29,9 +29,9 @@ everything in one repository.
 ## Get it
 
 ```sh
-git clone --recurse-submodules -b lint-in-plugin git@github.com:neuman/eddy.git
+git clone --recurse-submodules -b lint-in-eddy git@github.com:neuman/eddy.git
 cd eddy
-python3 -m unittest discover -s tests        # 20 tests, about 15 s
+python3 -m unittest discover -s tests        # the server, the validator and the hook
 ```
 
 A clone made without `--recurse-submodules` has an empty `vendor/nopekit`; fill it with
@@ -44,6 +44,7 @@ two branches pin different nopekit commits.
 python3 server/eddy.py token <login>     # prints a token, once
 python3 server/eddy.py new <thing>       # a bare repository under the hook
 python3 server/eddy.py serve             # http://127.0.0.1:8765/
+python3 server/eddy.py validate <repo> <ref> <old> <new>   # what the hook says of a push
 ```
 
 The data directory is `$EDDY_ROOT`, or `~/.eddy`. `serve --public-read` opens the
@@ -61,7 +62,9 @@ docker exec eddy eddy token <login>
 ```
 
 An agent with the nopekit plugin needs only the server's address and a token:
-`curl <address>/agent.md` is its guide.
+`curl <address>/agent.md` is its guide. On this branch the agent has no validator of
+its own. It pushes, and a refused push comes back as `remote:` lines that say what to
+change.
 
 ## Working on Eddy and nopekit together
 
@@ -69,7 +72,7 @@ An agent with the nopekit plugin needs only the server's address and a token:
 
 ```sh
 cd vendor/nopekit
-git switch eddy-lint-in-plugin           # the submodule checks out a commit, not a branch
+git switch eddy-lint-in-eddy             # the submodule checks out a commit, not a branch
 # edit, run nopekit's tests, commit, git push
 cd ../..
 git add vendor/nopekit                   # move the pin to the new commit
@@ -83,16 +86,19 @@ nopekit branch instead.
 
 | Path | What |
 |---|---|
+| `src/eddylint/receive.py` | the push validator: the ref layout, the trailer schema, each claiming commit's tree, the state file, the object scan, and the rule table. Executes nothing from a tree, starts no git process itself, writes nothing in the repository, fails closed |
+| `src/eddylint/cli.py` | its command, `validate`: the hook's entry and the keeper's |
+| `server/pre-receive` | the hook: the validator with git's quarantine handed over, and a crash read as a refusal |
 | `server/eddy.py` | the server: git over HTTP through the hook, tokens, the screens' data routes, the push events |
 | `server/post-receive` | writes one event row per ref a push moved |
 | `server/static/` | the screens: one page, plain HTML, CSS and JavaScript. It draws a candidate from the baked files in that candidate's own commit and computes no status |
 | `server/AGENT.md` | the agent's guide, served at `/agent.md` with the server's address filled in |
 | `server/Dockerfile` | the image |
-| `tests/` | the server in process on a loopback port: real `git push` and `git clone` through the hook |
-| `vendor/nopekit` | the pinned nopekit: the spine, the bundled packs, and on this branch the validator (`src/nopekit/receive.py`), the hook script (`server/pre-receive`) and the contract (`docs/EDDY_CONTRACT.md`) |
-
-The contract's section 14 describes the server: the data directory, the routes, what a
-candidate's commit carries for the screens, and the limits.
+| `docs/EDDY_CONTRACT.md` | the contract: refs, trailers, the candidate tree, the spec tree, the state file, the rule table (held equal to the code by a test), the hook, the server, and what the hook cannot see |
+| `tests/test_receive.py` | one hostile test per rule, in process and through the real hook |
+| `tests/test_lint_meta.py` | what the validator must never do, read from its source: no import beyond the standard library and nopekit, no clock, no process, no environment |
+| `tests/test_eddy_server.py` | the server in process on a loopback port: real `git push` and `git clone` through the hook |
+| `vendor/nopekit` | the pinned nopekit: the spine the validator reads a tree with, and the bundled packs |
 
 ## Licence
 

@@ -3,8 +3,16 @@
 Written for the agent that pushes and for the reviewer of the hook. It says what a
 repository under Eddy looks like, what a push may carry, what the pre-receive hook
 refuses, and what the hook cannot see. The rule table in section 8 is the one the code
-holds (`receive.RULES`, `receive.NOTES`); a test keeps the two equal. Every `nopekit`
-command printed here parses (`tests/test_docs_commands.py`).
+holds (`receive.RULES`, `receive.NOTES`); a test keeps the two equal
+(`tests/test_receive.py`, `TheContractIsTheRuleTable`).
+
+This is the contract on branch `lint-in-eddy`, where Eddy does all the linting: the
+validator, its command, the hook and this document are this repository's, and the
+nopekit plugin holds none of them. `vcs`, `store`, `rounds`, `verdicts` and
+`util.printable` below are modules of nopekit's spine, which the validator imports from
+the commit pinned as `vendor/nopekit`; `CLAUDE.md`, `SPINE_CONTRACT` and `test_meta` are
+nopekit's too. A `nopekit` command printed here is one the agent runs in its clone;
+`eddy validate` is run on the server.
 
 ## 1. What this is
 
@@ -16,8 +24,10 @@ so the hook that judges the push is the log, and nothing escapes it.
 
 Milestone 0 shipped two things:
 
-- `nopekit validate`, a library (`src/nopekit/receive.py`) and a command that judge a
-  push by its refs, its trailers, its trees, its digests and its objects;
+- `eddy validate`, a library (`src/eddylint/receive.py`) and a command
+  (`src/eddylint/cli.py`, typed as `python3 server/eddy.py validate`) that judge a push
+  by its refs, its trailers, its trees, its digests and its objects. Both were
+  nopekit's (`eddy validate`) until this branch moved them here;
 - `server/pre-receive`, the hook that runs it.
 
 Milestone 1 adds the server that runs them (section 14): `server/eddy.py`, git over
@@ -31,7 +41,8 @@ What the validator does and does not do:
 - It executes nothing from the tree. No model is loaded, no gate module is imported,
   no generator runs.
 - It starts no git process itself. Every question is a `vcs` call
-  (`test_meta.NoGitOutsideVcs`), and `vcs` answers `None` on any failure.
+  (`tests/test_lint_meta.py`; in nopekit, `test_meta.NoGitOutsideVcs`), and `vcs`
+  answers `None` on any failure.
 - It reads no clock and no environment variable. The command line and the hook script
   hand everything in.
 - It writes only under a temporary directory outside the repository, removed in a
@@ -173,8 +184,8 @@ copy is read no further. A reader would otherwise recurse to the interpreter's l
 which is not a refusal but a crash, and a bound the interpreter sets is not the same
 in every process.
 
-**Where facts live under Eddy.** The homes are `CLAUDE.md`'s ("Where facts live"),
-unchanged: the records in their directories at the project root (`claims/`,
+**Where facts live under Eddy.** The homes are those of nopekit's `CLAUDE.md` ("Where
+facts live"), unchanged: the records in their directories at the project root (`claims/`,
 `requirements/`, `params/`, `decisions/`, `needs/`, `inputs/`, `results/`, `views/`,
 `milestones/`, `exports/`, `preferences/`, `groups/`, `.nopekit/project.json`), the
 model in `model/`, the verdict cache in `.nopekit/verdicts/`, the trace in
@@ -479,13 +490,14 @@ mode 0755, by symlink or by a two-line shell shim:
 
 ```sh
 #!/bin/sh
-exec python3 /opt/nopekit/server/pre-receive "$@"
+exec python3 /opt/eddy/server/pre-receive "$@"
 ```
 
 It is run as a script, never with `-m`: `-m` puts the current directory first on
 `sys.path`, and the current directory is a bare repository anyone pushed to
-(`hooks/stop.py`'s lesson). The script puts nopekit's own `src` first and drops every
-relative entry before it imports anything.
+(the lesson of nopekit's `hooks/stop.py`). The script puts this repository's `src` (the
+validator) and the pinned nopekit's `src` (the spine) first and drops every relative
+entry before it imports anything.
 
 The repository is configured with `receive.fsckObjects=true` and
 `transfer.fsckObjects=true`: git's own refusal of malformed objects. The hook refuses
@@ -534,14 +546,15 @@ untouched.
 **The exit contract.** The hook runs
 
 ```sh
-nopekit validate <repo> --stdin --objects <quarantine> --alternates <main store>
+eddy validate <repo> --stdin --objects <quarantine> --alternates <main store>
 ```
 
 and exits with its code: 0 accepted (notes or not), 1 refused, 2 could not validate
 (E07, a malformed line, no such repository). The hook declines on 1 and 2. A crash —
 an import that fails, a `SystemExit`, any exception — is caught by the script and read
 as a refusal, exit 1, with one line saying what crashed: a crash is never an
-acceptance. The inverse of `hooks/stop.py`'s exit contract, where a crash must never
+acceptance. The inverse of the exit contract of nopekit's Stop hook (`hooks/stop.py`
+there), where a crash must never
 block the turn.
 
 **The line grammar.** Every refusal and every note is one line, `<id> <where>:
@@ -550,10 +563,13 @@ block the turn.
 hostile tree could forge (a path that holds `accepted:`) imitates it; every other
 line passes through `util.printable`.
 
-**The agent's pre-flight.** Before pushing, in the clone:
+**No pre-flight in the plugin.** On this branch the agent has no copy of the
+validator: it pushes, reads the refusal lines and pushes again. A refused push lands
+nothing, so the push is its own dry run. The server's keeper can ask the same question
+of any repository the server can read, a clone included:
 
 ```sh
-nopekit validate . refs/heads/cand/<name> 0 HEAD
+python3 server/eddy.py validate . refs/heads/cand/<name> 0 HEAD
 ```
 
 `new` may be `HEAD` and `old` may be `0`, so the whole line is validated from the empty
@@ -561,8 +577,8 @@ tree exactly as the hook will see a new ref; with `old` the tip already on the s
 only the new commits are. Outside the hook the command reads the clone's own object
 store and needs no `--objects`. `--json` prints the same report as data: each ref's
 refusals, notes, commits with their kinds, the spec tree id and whether it is accepted,
-and `ok`. `-C` is accepted and ignored: `validate` takes a repository path, bare or
-not, and never walks up to a project.
+and `ok`. `validate` takes a repository path, bare or not, and never walks up to a
+project.
 
 **Timeouts.** Every git call has `vcs.VCS_TIMEOUT_S` (10 s); `cat-file` batches are
 2000 oids per process so each stays under it. A push costs two to four processes for
@@ -576,7 +592,7 @@ the server's keeper reads the hook's log; nothing landed either time.
 
 Served by `server/eddy.py` (section 14) as data: every route below answers JSON but
 `raw`, which answers the blob's bytes. Every route is read-only over `vcs` reads, and
-none computes a status: what a route says of a commit is what `nopekit validate` would
+none computes a status: what a route says of a commit is what `eddy validate` would
 print for it (`commit/<sha>?validate=1`), and a token is a baked one or none.
 
 - `GET /r/<thing>/tree/<sha>[/<path>]` → `ls-tree -l` of that tree: mode, type, oid,
@@ -597,7 +613,7 @@ print for it (`commit/<sha>?validate=1`), and a token is a baked one or none.
   commits folded.
 - `GET /r/<thing>/commit/<sha>` → the trailers as parsed, kind, parents, the spec tree
   id and its acceptance, the verdict and trace files it added, and the refusals and
-  notes `nopekit validate` would print for it today.
+  notes `eddy validate` would print for it today.
 - `GET /r/<thing>/lines` → every `cand/*` tip with its kind, name, acceptance, and
   whether the renderer has regenerated its state file (until milestone 1: *not yet
   rendered*, never a token).
@@ -624,8 +640,7 @@ print for it (`commit/<sha>?validate=1`), and a token is a baked one or none.
 
 ## 13. Limits: what the hook cannot see
 
-Each limit is named here and in `docs/SPINE_CONTRACT.md`'s limits, and pinned by a
-test where one can be written.
+Each limit is named here, and pinned by a test where one can be written.
 
 1. **A forged PASS at the honest rho.** Run `nopekit check` (a FAIL, never committed),
    copy its reads, flip the outcome, recompute the digest and the name, run
@@ -642,8 +657,8 @@ test where one can be written.
    digests hold. The renderer's whole-bytes regeneration catches it. Pinned by the same
    test.
 3. **The sealed chains** (`results/`, `exports/`, `preferences/`) extended by a process
-   that recomputes the seal pass the prefix rule and the reader — `SPINE_CONTRACT`'s
-   existing limit. The append-only rule stops shortening and deletion, nothing more,
+   that recomputes the seal pass the prefix rule and the reader — an existing limit of
+   nopekit's `SPINE_CONTRACT`. The append-only rule stops shortening and deletion, nothing more,
    until acts replace the chains. And nothing binds the pusher to the `who` of an
    entry: `NOPE_PUSHER` is reserved and recorded, with no rule.
 4. **A project's own evaluators are not in the contract.** `gates/`, `selftest/`,
@@ -750,6 +765,7 @@ is missing.
 **Run it.**
 
 ```sh
+git submodule update --init              # vendor/nopekit must not be empty
 python3 server/eddy.py token <login>     # prints a token, once
 python3 server/eddy.py new <thing>       # a bare repository under the hook
 python3 server/eddy.py serve             # http://127.0.0.1:8765/

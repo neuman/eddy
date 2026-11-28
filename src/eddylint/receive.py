@@ -1,13 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
-"""nopekit.receive — what Eddy's pre-receive hook says of a push (milestone 0).
+"""eddylint.receive — what Eddy's pre-receive hook says of a push (milestone 0).
+
+Eddy's own on this branch (``lint-in-eddy``): moved from nopekit's
+``src/nopekit/receive.py`` at commit 9632a9b, where the plugin held it. It
+still judges a push with nopekit's spine, imported from the commit pinned as
+``vendor/nopekit``; `vcs`, `store`, `rounds` and the other names below are
+that spine's modules.
 
 A thing under Eddy is one git repository, and the push is the one place a
 change can be seen before it lands. This module judges a push by what git
 holds — refs, commits, trailers, trees, blobs, the objects new to the push —
 and says, rule by rule (`RULES`, E01–E44), why a line may not grow the way it
 was asked to, or notes (`NOTES`, N01–N04) what will read Stale or wait when it
-does. `nopekit validate` prints the same report the hook does, so the agent
-runs it before pushing; `server/pre-receive` runs it inside the hook with the
+does. `eddy validate` (``server/eddy.py validate``, `eddylint.cli`) prints the
+same report the hook does, for the server's keeper; an agent has no copy of
+it on this branch and reads the hook's lines from its push.
+`server/pre-receive` runs it inside the hook with the
 quarantine handed over (the carve-out in `vcs`'s docstring).
 
 What it does not do, on purpose: it executes nothing from the tree (a pushed
@@ -55,8 +63,8 @@ import unicodedata
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 from urllib.parse import urlsplit
 
-from . import derivation, modelio, packs, rounds, site, store, vcs, verdicts
-from .util import NopekitError, printable
+from nopekit import derivation, modelio, packs, rounds, site, store, vcs, verdicts
+from nopekit.util import NopekitError, printable
 
 __all__ = [
     "SCHEMA", "KINDS", "AGENTS", "ACTS", "TRAILER_KEYS", "ACT_ONLY_KEYS", "REQUIRED_KEYS",
@@ -268,7 +276,7 @@ BATCH = 2_000
 #: would be refused in one process and read in another, and the error is not
 #: a ``ValueError``, so every reader crashed through it (review of milestone 0:
 #: ``[`` × 100 000 in ``spec/packs.json``, a claim, an entry or the state file
-#: read ``nopekit validate crashed (RecursionError …)`` in the hook and a
+#: read ``eddy validate crashed (RecursionError …)`` in the hook and a
 #: traceback from the CLI). *Rejected:* catching ``RecursionError`` at every
 #: reader (eleven sites, the depth still the interpreter's); 1 000 (the limit
 #: itself, nondeterministic as above); 16 (twice the deepest honest file is

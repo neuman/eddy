@@ -1,6 +1,12 @@
-# The Eddy image (server/Dockerfile) copies src/, packs/ and server/ only.
+# The Eddy image (server/Dockerfile) copies server/ and, of the pinned nopekit,
+# its spine, its bundled packs and its hook script.
 *
-!src/
-!packs/
 !server/
+!vendor/
+vendor/*
+!vendor/nopekit/
+vendor/nopekit/*
+!vendor/nopekit/src/
+!vendor/nopekit/packs/
+!vendor/nopekit/server/
 **/__pycache__

@@ -4,8 +4,9 @@
 
 A thing is one git repository, and Eddy keeps it: a bare repository under
 Eddy's own data directory, independent of GitHub or any other host, created
-with ``server/pre-receive`` installed as its rule (``docs/EDDY_CONTRACT.md``,
-section 14). This process serves three things over HTTP and nothing else:
+with nopekit's ``server/pre-receive`` installed as its rule (the contract,
+``docs/EDDY_CONTRACT.md``, section 14: both in ``vendor/nopekit``). This
+process serves three things over HTTP and nothing else:
 
 * **git** — smart HTTP through ``git http-backend``, the CGI git ships, so a
   ``git push`` reaches the same pre-receive hook a push over SSH or a local
@@ -49,8 +50,20 @@ the cwd first on ``sys.path``)::
     python3 server/eddy.py new owl             # a bare repository under the hook
     python3 server/eddy.py serve               # http://127.0.0.1:8765/
 
-or in the image (``server/Dockerfile``). Not the spine: this file starts git
-itself, because ``git http-backend`` streams a push for minutes and `vcs`'s
+or in the image (``server/Dockerfile``).
+
+**Where the rules live (this branch, ``lint-in-plugin``).** Eddy holds no
+rule of its own. The validator is nopekit's (``nopekit.receive``, the
+``nopekit validate`` an agent runs before it pushes) and so is the hook
+script; this repository pins the nopekit commit it judges with as the
+submodule ``vendor/nopekit`` (``git clone --recurse-submodules``, or ``git
+submodule update --init``). The pin is the point: a push is judged by one
+spine at one commit, and moving it is a commit here. Rejected: a path in an
+environment variable (the rules a server enforces would then depend on what
+someone exported in the shell that started it) and an installed ``nopekit``
+on ``sys.path`` (the same, through ``pip``).
+
+Not the spine: this file starts git itself, because ``git http-backend`` streams a push for minutes and `vcs`'s
 ten-second, never-raise contract is not for that; every read the browser
 makes still goes through `vcs`.
 """
@@ -79,16 +92,27 @@ from typing import Any, Iterator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKOUT = os.path.dirname(HERE)
-SRC = os.path.join(CHECKOUT, "src")
+#: The pinned nopekit: the spine every read goes through, the validator, the
+#: hook script and the bundled packs (the module docstring's "Where the rules
+#: live").
+NOPEKIT = os.path.join(CHECKOUT, "vendor", "nopekit")
+SRC = os.path.join(NOPEKIT, "src")
 if __name__ == "__main__":
-    # As in server/pre-receive: drop every empty or relative entry (the cwd) and
-    # this directory, and put this checkout's src first, before importing it.
+    if not os.path.isfile(os.path.join(SRC, "nopekit", "__init__.py")):
+        # What slipped through on the first clone of this repository: a plain
+        # `git clone` leaves vendor/nopekit an empty directory, and the import
+        # below died with a ModuleNotFoundError that named no cause.
+        sys.stderr.write("eddy: vendor/nopekit is empty; run `git submodule update --init` "
+                         "in this checkout\n")
+        sys.exit(2)
+    # As in nopekit's server/pre-receive: drop every empty or relative entry (the
+    # cwd) and this directory, and put the pinned src first, before importing it.
     sys.path[:] = [SRC] + [e for e in sys.path if e and os.path.isabs(e) and e not in (HERE, SRC)]
 
 from nopekit import receive, vcs  # noqa: E402
 from nopekit.util import NopekitError, printable  # noqa: E402
 
-PRE_RECEIVE = os.path.join(HERE, "pre-receive")
+PRE_RECEIVE = os.path.join(NOPEKIT, "server", "pre-receive")
 POST_RECEIVE = os.path.join(HERE, "post-receive")
 STATIC_DIR = os.path.join(HERE, "static")
 
@@ -1226,7 +1250,7 @@ def read_packs() -> list[dict[str, Any]]:
     ``pack.json``, and each gate's declaration parsed from its source (its id,
     title, tier, prerequisites and the known-bad input it is shown to fail)."""
     import ast
-    root = os.path.join(CHECKOUT, "packs")
+    root = os.path.join(NOPEKIT, "packs")
     if "list" in _PACKS:
         return _PACKS["list"]
     packs = []
@@ -1287,7 +1311,7 @@ def pack_file(name: str, rel: str) -> bytes:
     pack = next((p for p in read_packs() if p["name"] == name), None)
     if pack is None or rel not in {f[0] for f in pack["files"]}:
         raise NotFound(f"{rel} is not a file of pack {name}")
-    with open(os.path.join(CHECKOUT, "packs", name, *rel.split("/")), "rb") as fh:
+    with open(os.path.join(NOPEKIT, "packs", name, *rel.split("/")), "rb") as fh:
         return fh.read(receive.MAX_BLOB_BYTES)
 
 
@@ -1468,7 +1492,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(os.path.join(HERE, "AGENT.md"), encoding="utf-8") as fh:
             text = fh.read()
         host = self._host() or f"127.0.0.1:{DEFAULT_PORT}"
-        body = text.replace("{{EDDY}}", f"http://{host}").replace("{{NOPEKIT}}", CHECKOUT)
+        body = text.replace("{{EDDY}}", f"http://{host}").replace("{{NOPEKIT}}", NOPEKIT)
         self._send(200, body.encode("utf-8"), "text/markdown; charset=utf-8")
 
     def _api_things(self) -> None:

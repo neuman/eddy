@@ -167,7 +167,7 @@ it, make the change, commit, validate, push. The usual first ones:
 | E04 | the line's tip is not an ancestor of what you pushed: a line only grows |
 
 The whole rule table is section 8 of `docs/EDDY_CONTRACT.md` in the nopekit
-repository. A note (`N01` to `N04`) is printed and refuses nothing; `N01 … awaits
+repository (branch `eddy-lint-in-plugin`). A note (`N01` to `N04`) is printed and refuses nothing; `N01 … awaits
 acceptance` is expected on every candidate today.
 
 ## 8. Tell the person

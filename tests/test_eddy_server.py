@@ -6,7 +6,7 @@ data the screens read.
 real ``git push``, ``git clone`` and HTTP requests go to it. What each class
 holds:
 
-* `ThePushReachesTheHook` — a push over HTTP is judged by ``server/pre-receive``
+* `ThePushReachesTheHook` — a push over HTTP is judged by nopekit's ``server/pre-receive``
   exactly as a local push is: a ref outside the layout is refused in ``remote:``
   lines and nothing lands; a candidate lands, is cloned back, and leaves one
   event row; a thing is created with section 10's configuration and both shims.
@@ -30,7 +30,7 @@ the server's own ``git http-backend`` is started by the server, in the clean
 environment it builds. Not an invariant class: ``skipTest`` where git is absent
 is allowed, as in `test_receive`.
 
-Run:  PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_eddy_server.py'
+Run:  python3 -m unittest discover -s tests       (``_nopekit`` finds the pinned nopekit)
 """
 from __future__ import annotations
 
@@ -46,10 +46,11 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+import _nopekit  # first: it puts the pinned nopekit's helpers and spine on the path
 import _env
 import _projects
 
-SERVER = os.path.join(_env.REPO, "server", "eddy.py")
+SERVER = os.path.join(_nopekit.REPO, "server", "eddy.py")
 NO_PINS = '{"schema": 1, "packs": {}}\n'
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 TRAILERS = ("Nope-Schema: 1\nNope-Kind: candidate\nNope-Name: {name}\n"
@@ -199,11 +200,15 @@ class ThePushReachesTheHook(EddyCase):
         self.assertNotIn("denynonfastforwards", config.lower())
         hooks = os.path.join(self.bare, "hooks")
         self.assertEqual(sorted(os.listdir(hooks)), ["post-receive", "pre-receive"])
-        for name in ("pre-receive", "post-receive"):
+        # The rule is the pinned nopekit's script; the event writer is this repository's.
+        scripts = {"pre-receive": os.path.join(_nopekit.NOPEKIT, "server", "pre-receive"),
+                   "post-receive": os.path.join(_nopekit.REPO, "server", "post-receive")}
+        for name, script in scripts.items():
             path = os.path.join(hooks, name)
             self.assertTrue(os.stat(path).st_mode & stat.S_IXUSR, f"{name} is not executable")
+            self.assertTrue(os.path.isfile(script), f"{script} is missing")
             with open(path, encoding="utf-8") as fh:
-                self.assertIn(os.path.join(_env.REPO, "server", name), fh.read())
+                self.assertIn(script, fh.read())
         self.assertEqual(_env.git(["symbolic-ref", "HEAD"], cwd=self.bare).stdout.strip(),
                          "refs/heads/main")
         with self.assertRaises(eddy.EddyError):

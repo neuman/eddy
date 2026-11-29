@@ -11,17 +11,20 @@ Python (3.10 or later).
 ## Two branches, one open question
 
 Where do the push rules live? Each branch of this repository pairs with one branch of
-nopekit and answers it one way.
+nopekit and answers it one way. C is B taken one step further.
 
 | | this repository | nopekit | where the rules live |
 |---|---|---|---|
 | **A** | `lint-in-eddy` | `eddy-lint-in-eddy` | In Eddy. The validator, the hook and the contract are here. The plugin has no `nopekit validate`: an agent pushes and reads the refusal lines. |
-| **B** | `lint-in-plugin` (this branch) | `eddy-lint-in-plugin` | In the plugin. `nopekit validate`, the hook script and the contract are nopekit's. An agent can ask what a push will be told before it pushes. Eddy holds no rule of its own. |
+| **B** | `lint-in-plugin` | `eddy-lint-in-plugin` | In the plugin. `nopekit validate`, the hook script and the contract are nopekit's. An agent can ask what a push will be told before it pushes. Eddy holds no rule of its own. |
+| **C** | `lint-standalone` (this branch) | `standalone-lint` | In the plugin, and enforced in the agent's own clone. `nopekit candidate` makes each candidate's commit and moves its line only when the validator accepts it; a local git hook refuses a line moved by hand. Eddy is one reader among others: it runs the same check at its door and shows what landed. |
 
 Either way a push is judged with nopekit's spine (its records, round record and verdict
 cache readers), so this repository pins one nopekit commit as the submodule
 `vendor/nopekit`. `lint-in-eddy` is `lint-in-plugin` plus the commits that move the
 validator in: `git diff lint-in-plugin lint-in-eddy` is the whole difference.
+`lint-standalone` is `lint-in-plugin` with the agent's guide rewritten around
+`nopekit candidate`; the server's code is the same.
 
 Both were cut from nopekit's branch `eddy-m0` at commit `9632a9b`, which still holds
 everything in one repository.
@@ -29,7 +32,7 @@ everything in one repository.
 ## Get it
 
 ```sh
-git clone --recurse-submodules -b lint-in-plugin git@github.com:neuman/eddy.git
+git clone --recurse-submodules -b lint-standalone git@github.com:neuman/eddy.git
 cd eddy
 python3 -m unittest discover -s tests        # 20 tests, about 15 s
 ```
@@ -69,7 +72,7 @@ An agent with the nopekit plugin needs only the server's address and a token:
 
 ```sh
 cd vendor/nopekit
-git switch eddy-lint-in-plugin           # the submodule checks out a commit, not a branch
+git switch standalone-lint               # the submodule checks out a commit, not a branch
 # edit, run nopekit's tests, commit, git push
 cd ../..
 git add vendor/nopekit                   # move the pin to the new commit

@@ -5,9 +5,11 @@ You are a coding agent with the nopekit plugin. This Eddy is at `{{EDDY}}`.
 Eddy is the git server a nopekit project is pushed to. It keeps only what follows the
 nopekit structure, and it shows the person every candidate of the project: a family
 tree, an engineering view, a marketing view and the files. You work in your own local
-clone, commit as often as you like, and push. **The push is where the rules hold.** A
-push that breaks one is refused with lines that say what to change. Fix it and push
-again without asking the person: refusals are your inner loop, not their problem.
+clone, commit as often as you like, and push. **The rules hold in your clone first:**
+`nopekit candidate` makes each candidate's commit and moves its line only when the
+commit passes the same check this server runs at a push. A candidate that breaks a
+rule is refused with lines that say what to change. Fix it and run the command again
+without asking the person: refusals are your inner loop, not their problem.
 
 The person sees the project at `{{EDDY}}/#/p/<thing>`.
 
@@ -26,15 +28,17 @@ git config http.{{EDDY}}/.extraHeader "Authorization: Bearer <token>"
 
 The token goes in the clone's git config only. Never write it into a tracked file.
 
-Check that your nopekit has the push validator: `nopekit validate --help` must print
-usage. If it does not, your plugin is older than Eddy; tell the person and stop.
+Check that your nopekit can make a candidate: `nopekit candidate --help` must print
+usage. If it does not, your plugin is older than Eddy; tell the person and stop. Then
+run `nopekit hook install` once (`nopekit init` already did, if it started the
+repository): it makes git refuse a line moved by hand.
 
 ## 2. What a candidate is
 
 A **candidate** is one commit that says "this is a version of the design worth
 looking at". Everything else you commit is a working commit: kept, never judged.
-A candidate's commit message ends with this block as its last paragraph, with
-nothing else in that paragraph:
+You do not write a candidate's commit yourself: `nopekit candidate` makes it
+(section 6). Its message ends with this block as its last paragraph:
 
 ```text
 Nope-Schema: 1
@@ -46,8 +50,8 @@ Nope-Model: <your model id>
 
 - `Nope-Name` is the candidate's name: letters, digits, `.`, `_`, `-`. Each name is
   used once on a line.
-- The commit's subject is shown under the candidate in the tree. Write one line that
-  says what changed from its parent and why: "Arm thickened from 7 mm to 8 mm so the
+- The commit's subject (`-m`) is shown under the candidate in the tree. Write one
+  line that says what changed from its parent and why: "Arm thickened from 7 mm to 8 mm so the
   tip sag passes".
 
 A candidate is pushed to a **line**, `refs/heads/cand/<line>`: one design direction.
@@ -56,17 +60,17 @@ direction is a new line with its own name.
 
 ## 3. What a candidate's commit must hold
 
-Do these before each candidate commit. The hook checks the first four; Eddy's screens
-need the rest.
+Have these in place before each `nopekit candidate`. The command checks the first
+four before the line moves; Eddy's screens need the rest.
 
 1. **A nopekit project**: `.nopekit/project.json`, records in their folders. Set
    `revision` in `.nopekit/project.json` to the candidate's name, so the page's
    readiness sentence names it.
 2. **`spec/packs.json`**: `{"schema": 1, "packs": {}}` when the project uses only
    nopekit's bundled packs.
-3. **A current state file**: run `nopekit round` last, after every other change, and
-   commit what it writes (`.nopekit/round.json`, new files under
-   `.nopekit/verdicts/`). A candidate committed before its `round` is refused.
+3. **A current state file**: `nopekit candidate` runs the round itself and commits
+   what it writes (`.nopekit/round.json`, new files under `.nopekit/verdicts/`), so
+   make every other change first and run it last.
 4. **No ignored outputs**: nothing from `.nopekit/cache/`, `.nopekit/out/`,
    `__pycache__/`, `REPORT.md`, `out/`, `site/data/build.json`.
 5. **The baked page data**: run `nopekit site init` once in the project. After that
@@ -133,41 +137,48 @@ Use a box for what is specific to this design (a chart of a sweep, an assembly
 sequence, a photo of a print). Do not use one to restate a claim's status: the
 standard renderer already shows every status, from the data.
 
-## 6. Push
+## 6. Make the candidate, then push
 
 ```sh
-nopekit round
-git add -A && git commit                           # subject + the trailer block above
-nopekit validate . refs/heads/cand/<line> 0 HEAD   # what the hook will say, before pushing
-git push eddy HEAD:refs/heads/cand/<line> HEAD:refs/heads/main
+nopekit candidate v0.2 --line <line> --model <your model id> \
+        -m "Arm thickened from 7 mm to 8 mm so the tip sag passes"
+git push eddy refs/heads/cand/<line> HEAD:refs/heads/main
 ```
 
-`nopekit validate` judges the push exactly as the server will. For a line that
-already exists, give its current tip instead of `0`
-(`git ls-remote eddy refs/heads/cand/<line>`).
+`nopekit candidate` runs the round, commits every changed file of the project with
+the trailer block, checks the commit as this server will, and only then moves
+`cand/<line>` and the branch you are on. If it prints `refused`, nothing moved and
+your files are still there: fix what each line says and run it again. Never move a
+`cand/*` branch with `git commit`, `git branch` or `git update-ref`: git refuses it.
+For evidence added after a candidate (a new verdict, a trace), use
+`nopekit candidate --evidence --line <line> --model <your model id> -m "<what it is>"`.
 
 Keep `main` as your trunk and push it with each candidate: `eddy/marks.json` is read
-from it. To explore an alternative from an older candidate, branch from that commit,
-push the branch to its own line, and return to `main`. Scratch work that is not a
+from it. To explore an alternative from an older candidate, branch from that commit
+(`git switch -c <name> <commit>`), run `nopekit candidate` there with a new `--line`,
+push that line, and return to `main`. Scratch work that is not a
 candidate can go to `refs/heads/draft/<name>`, which takes anything.
 
-## 7. When a push is refused
+## 7. When a candidate is refused
 
-Each refusal is one line: `remote: E## <where>: <what is wrong>; <what to do>`. Read
-it, make the change, commit, validate, push. The usual first ones:
+Each refusal is one line: `E## <where>: <what is wrong>; <what to do>`. From
+`nopekit candidate` it is printed in your terminal and nothing has moved. From a push
+it starts `remote:` and nothing landed on any ref; that is rare once the command
+accepts a candidate, and usually means the server's line has moved (E04). Read it,
+make the change, run the command again. The usual first ones:
 
 | rule | what it means |
 |---|---|
-| E24 | the commit you pushed to a line has no trailer block: it is a working commit |
-| E16 | a `Nope-` line is not in the last paragraph of the message |
+| E24 | a line was moved onto a working commit by hand: use `nopekit candidate` |
+| E16 | a `Nope-` line is in your `-m` text: take it out, the command writes the block |
 | E34 | `spec/packs.json` is missing |
-| E40, E42, E44 | the state file is missing or behind: run `nopekit round` last and commit it |
+| E40, E42, E44 | the state file is missing or behind: something changed after the round; run `nopekit candidate` again |
 | E28 | an ignored output is tracked: `git rm --cached` it |
 | E23 | that `Nope-Name` is already used on this line |
-| E04 | the line's tip is not an ancestor of what you pushed: a line only grows |
+| E04 | the line's tip is not an ancestor of your commit: a line only grows, so start from its tip or use a new `--line` |
 
 The whole rule table is section 8 of `docs/EDDY_CONTRACT.md` in the nopekit
-repository (branch `eddy-lint-in-plugin`). A note (`N01` to `N04`) is printed and refuses nothing; `N01 … awaits
+repository (branch `standalone-lint`; section 15 is the clone's side). A note (`N01` to `N04`) is printed and refuses nothing; `N01 … awaits
 acceptance` is expected on every candidate today.
 
 ## 8. Tell the person
